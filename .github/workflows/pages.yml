@@ -35,6 +35,8 @@ jobs:
           cp garden-five/index.html garden-five/admin.html garden-five/backend-config.json garden-five/tablet-alerts.html garden-five/preorder-push-worker.js _site/garden-five/
           mkdir -p _site/dogok
           cp dogok/index.html dogok/admin.html dogok/backend-config.json dogok/tablet-alerts.html dogok/preorder-push-worker.js _site/dogok/
+          mkdir -p _site/hq
+          cp hq/index.html hq/backend-config.json _site/hq/
       - uses: actions/upload-pages-artifact@v3
         with:
           path: _site

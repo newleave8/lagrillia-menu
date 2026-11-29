@@ -37,8 +37,8 @@ function hqFilter_(input){
  return {from,to,store,state,basis,page:Math.max(1,Math.floor(Number(f.page)||1))};
 }
 function hqRows_(book,name){
- const sheet=book.getSheetByName(name);if(!sheet)throw Error('주문 시트를 찾을 수 없습니다.');
- const values=sheet.getDataRange().getValues(),headers=values[0]||[];
+ const response=Sheets.Spreadsheets.Values.get(book,"'"+name+"'",{valueRenderOption:'UNFORMATTED_VALUE',dateTimeRenderOption:'FORMATTED_STRING'});
+ const values=response.values||[],headers=values[0]||[];
  const required=name==='선주문_접수'?['접수ID','점포ID','주문번호','예약일자','예상총액','상태']:['접수ID','메뉴명','수량','금액'];
  if(required.some(k=>!headers.includes(k)))throw Error('주문 시트 형식이 다릅니다.');
  return values.slice(1).filter(r=>r.some(v=>v!=='')).map(r=>Object.fromEntries(headers.map((h,i)=>[h,r[i] instanceof Date?Utilities.formatDate(r[i],'Asia/Seoul',h==='메뉴제공시간'?'HH:mm':'yyyy-MM-dd HH:mm:ss'):r[i]])));
@@ -59,7 +59,7 @@ function hqAggregate_(orders,stores,f){
 function hqDashboard(token,input){
  hqRequire_(token);const f=hqFilter_(input),stores=HQ_STORES.filter(s=>!f.store||s.id===f.store),orders=[],failures=[],loaded=[];
  for(const s of stores){try{
-  const rows=hqRows_(SpreadsheetApp.openById(s.book),'선주문_접수');loaded.push(s);
+  const rows=hqRows_(s.book,'선주문_접수');loaded.push(s);
   for(const r of rows){if(!r['접수ID']||r['점포ID']!==s.id||r['상태']==='삭제')continue;const o=hqOrder_(r,s),date=(f.basis==='submitted'?o.submittedAt:o.date).slice(0,10);if(date>=f.from&&date<=f.to&&(!f.state||o.state===f.state))orders.push(o);}
  }catch(error){failures.push({id:s.id,name:s.name,message:'점포 데이터 조회 실패'});console.error(s.id+': '+error.message);}}
  if(!loaded.length)throw Error('점포 데이터를 불러오지 못했습니다. 잠시 후 다시 조회해 주세요.');
@@ -67,13 +67,13 @@ function hqDashboard(token,input){
 }
 function hqOrderDetail(token,storeId,id){
  hqRequire_(token);const s=HQ_STORES.find(s=>s.id===storeId);if(!s||typeof id!=='string'||id.length>100)throw Error('조회할 주문을 확인해 주세요.');
- const book=SpreadsheetApp.openById(s.book),r=hqRows_(book,'선주문_접수').find(r=>String(r['접수ID'])===id&&r['점포ID']===s.id&&r['상태']!=='삭제');
+ const book=s.book,r=hqRows_(book,'선주문_접수').find(r=>String(r['접수ID'])===id&&r['점포ID']===s.id&&r['상태']!=='삭제');
  if(!r)throw Error('주문이 삭제되었거나 조회할 수 없습니다. 목록을 새로고침해 주세요.');
  const lines=hqRows_(book,'선주문_상세').filter(l=>String(l['접수ID'])===id).sort((a,b)=>Number(a['순번'])-Number(b['순번'])).map(l=>{let options=[];try{options=JSON.parse(l['옵션JSON']||'[]');}catch(_){}return {name:String(l['메뉴명']||''),quantity:Number(l['수량'])||0,amount:Number(l['금액'])||0,options:Array.isArray(options)?options.map(o=>({groupName:String(o.groupName||''),name:String(o.name||''),quantity:Number(o.totalQuantity??o.quantity)||0})):[]};});
  return {...hqOrder_(r,s),note:String(r['고객요청사항']||''),lines};
 }
 /** Authorized editor diagnostic. Logs counts only, never customer information or passwords. */
 function checkHeadquartersConnections(){
- for(const s of HQ_STORES){const rows=hqRows_(SpreadsheetApp.openById(s.book),'선주문_접수');console.log(s.name+' 연결 정상 · 주문 '+rows.filter(r=>r['접수ID']&&r['점포ID']===s.id&&r['상태']!=='삭제').length+'건');}
+ for(const s of HQ_STORES){const rows=hqRows_(s.book,'선주문_접수');console.log(s.name+' 연결 정상 · 주문 '+rows.filter(r=>r['접수ID']&&r['점포ID']===s.id&&r['상태']!=='삭제').length+'건');}
  console.log('본사 비밀번호 설정 여부: '+Boolean(PropertiesService.getScriptProperties().getProperty('HQ_ADMIN_PIN')));
 }
