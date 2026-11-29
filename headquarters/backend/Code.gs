@@ -39,7 +39,7 @@ function hqFilter_(input){
 function hqRows_(book,name){
  const response=Sheets.Spreadsheets.Values.get(book,"'"+name+"'",{valueRenderOption:'UNFORMATTED_VALUE',dateTimeRenderOption:'FORMATTED_STRING'});
  const values=response.values||[],headers=values[0]||[];
- const required=name==='선주문_접수'?['접수ID','점포ID','주문번호','예약일자','예상총액','상태']:['접수ID','메뉴명','수량','금액'];
+ const required=name==='선주문_접수'?['접수ID','점포ID','주문번호','예약일자','예상총액','상태']:name==='메뉴_DB'?['메뉴ID','메뉴명','카테고리']:['접수ID','메뉴명','수량','금액'];
  if(required.some(k=>!headers.includes(k)))throw Error('주문 시트 형식이 다릅니다.');
  return values.slice(1).filter(r=>r.some(v=>v!=='')).map(r=>Object.fromEntries(headers.map((h,i)=>[h,r[i] instanceof Date?Utilities.formatDate(r[i],'Asia/Seoul',h==='메뉴제공시간'?'HH:mm':'yyyy-MM-dd HH:mm:ss'):r[i]])));
 }
@@ -56,14 +56,16 @@ function hqAggregate_(orders,stores,f){
  const pageSize=50,pages=Math.max(1,Math.ceil(sorted.length/pageSize)),page=Math.min(f.page,pages);
  return {summary:{count:orders.length,amount,average:amountOrders.length?Math.round(amount/amountOrders.length):0,unread:orders.filter(o=>o.state==='신규').length,invalidAmounts:orders.length-amountOrders.length,invalidDates},ranking,trend:[...points.values()],trendUnit:monthly?'month':'day',orders:sorted.slice((page-1)*pageSize,page*pageSize),page,pages,pageSize};
 }
-function hqDashboard(token,input){
- hqRequire_(token);const f=hqFilter_(input),stores=HQ_STORES.filter(s=>!f.store||s.id===f.store),orders=[],failures=[],loaded=[];
- for(const s of stores){try{
-  const rows=hqRows_(s.book,'선주문_접수');loaded.push(s);
-  for(const r of rows){if(!r['접수ID']||r['점포ID']!==s.id||r['상태']==='삭제')continue;const o=hqOrder_(r,s),date=(f.basis==='submitted'?o.submittedAt:o.date).slice(0,10);if(date>=f.from&&date<=f.to&&(!f.state||o.state===f.state))orders.push(o);}
- }catch(error){failures.push({id:s.id,name:s.name,message:'점포 데이터 조회 실패'});console.error(s.id+': '+error.message);}}
+function hqLoadOrders_(f){
+ const stores=HQ_STORES.filter(s=>!f.store||s.id===f.store),all=[],failures=[],loaded=[];
+ for(const s of stores){try{const rows=hqRows_(s.book,'선주문_접수');loaded.push(s);for(const r of rows){if(!r['접수ID']||r['점포ID']!==s.id||r['상태']==='삭제')continue;all.push(hqOrder_(r,s));}}catch(error){failures.push({id:s.id,name:s.name,message:'점포 데이터 조회 실패'});console.error(s.id+': '+error.message);}}
  if(!loaded.length)throw Error('점포 데이터를 불러오지 못했습니다. 잠시 후 다시 조회해 주세요.');
- return {...hqAggregate_(orders,loaded,f),filter:f,failures,loadedStores:loaded.map(s=>({id:s.id,name:s.name})),updatedAt:Utilities.formatDate(new Date(),'Asia/Seoul','yyyy-MM-dd HH:mm:ss')};
+ const orders=all.filter(o=>{const date=(f.basis==='submitted'?o.submittedAt:o.date).slice(0,10);try{hqDate_(date);}catch(_){return false;}return date>=f.from&&date<=f.to&&(!f.state||o.state===f.state);});
+ return {orders,all,failures,loaded};
+}
+function hqDashboard(token,input){
+ hqRequire_(token);const f=hqFilter_(input),r=hqLoadOrders_(f);
+ return {...hqAggregate_(r.orders,r.loaded,f),filter:f,failures:r.failures,loadedStores:r.loaded.map(s=>({id:s.id,name:s.name})),alerts:hqAlertAggregate_(r.all,input,r.failures),updatedAt:Utilities.formatDate(new Date(),'Asia/Seoul','yyyy-MM-dd HH:mm:ss')};
 }
 function hqOrderDetail(token,storeId,id){
  hqRequire_(token);const s=HQ_STORES.find(s=>s.id===storeId);if(!s||typeof id!=='string'||id.length>100)throw Error('조회할 주문을 확인해 주세요.');
