@@ -1,1 +1,25 @@
-<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>라그릴리아 관리자</title><style>body{max-width:600px;margin:60px auto;padding:20px;font:16px/1.6 sans-serif}a{color:#29352a}</style><h1>라그릴리아 메뉴 관리</h1><p id="status">회사 관리자 서버로 이동 중…</p><p><a id="open" hidden>관리자 화면 열기</a></p><p><a href="./">고객 메뉴북으로</a></p><script>fetch('backend-config.json?t='+Date.now(),{cache:'no-store'}).then(r=>{if(!r.ok)throw Error();return r.json()}).then(c=>{if(!/^https:\/\/script\.google\.com\/macros\/s\/[a-zA-Z0-9_-]+\/exec$/.test(c.url))throw Error();const url=c.url+'?page=admin';const a=document.getElementById('open');a.href=url;a.hidden=false;location.replace(url)}).catch(()=>document.getElementById('status').textContent='관리자 서버 연결에 실패했습니다. 잠시 후 새로고침해 주세요.');</script></html>
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>라그릴리아 관리자</title><style>body{max-width:600px;margin:60px auto;padding:20px;font:16px/1.6 sans-serif}a{color:#29352a}</style></head><body>
+<h1>라그릴리아 메뉴 관리</h1><p id="status" role="status" aria-live="polite">회사 관리자 서버로 이동 중…</p><p><a id="open" hidden>관리자 화면 열기</a></p><p><button id="retry" type="button" disabled>다시 연결</button></p><p><a href="./">고객 메뉴북으로</a></p>
+<script>
+async function openAdmin(){
+ const status=document.getElementById('status'),link=document.getElementById('open'),retry=document.getElementById('retry');
+ retry.disabled=true;link.hidden=true;link.removeAttribute('href');
+ status.textContent='관리자 서버 연결 확인 중…';
+ const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),10000);
+ try{
+  const response=await fetch('./backend-config.json?t='+Date.now(),{cache:'no-store',signal:controller.signal});
+  if(!response.ok)throw Error('CFG_HTTP_'+response.status);
+  let config;try{config=await response.json()}catch(e){if(e.name==='AbortError')throw e;throw Error('CFG_JSON_INVALID')}
+  if(typeof config.url!=='string'||!/^https:\/\/script\.google\.com\/macros\/s\/[a-zA-Z0-9_-]+\/exec$/.test(config.url))throw Error('CFG_INVALID_URL');
+  const url=new URL(config.url);url.searchParams.set('page','admin');
+  link.href=url.href;link.hidden=false;status.textContent='관리자 화면으로 이동합니다. 이동하지 않으면 위 링크를 눌러주세요.';
+  location.replace(url.href);
+ }catch(e){
+  const code=e.name==='AbortError'?'CFG_TIMEOUT':/^CFG_(?:HTTP_\d{3}|JSON_INVALID|INVALID_URL)$/.test(e.message)?e.message:'CFG_NETWORK';
+  status.textContent='관리자 서버 연결 실패 ['+code+']. 다시 연결해 주세요.';
+ }finally{clearTimeout(timer);retry.disabled=false}
+}
+document.getElementById('retry').addEventListener('click',openAdmin);
+openAdmin();
+</script></body></html>

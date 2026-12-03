@@ -17,7 +17,7 @@ function detailFields_(m){const raw=String(m['상세설명']||'');const match=ra
 function spicyName_(name,level){const n=Number(level);return String(name||'')+(Number.isInteger(n)&&n>0&&n<=3?' '+'🔥'.repeat(n):'')}
 function publicCatalog_(){const db=readDb_(),groups=db.groups,items=db.items;const categories=categorySettings_(),wineCategories=wineCategories_(),preorderOpen=preorderOpen_();return {schemaVersion:3,categories,wineCategories,preorderOpen,revision:String(preorderOpen)+'-'+db.revision+'-display-v1-'+hashRecords_([categories,wineCategories]),menus:db.menus.filter(m=>m['메뉴ID']&&!menuDeleted_(m)).map(m=>({id:String(m['메뉴ID']),category:m['카테고리'],section:m['섹션'],sweetness:wineRating_(m['당도']),body:wineRating_(m['바디']),name:spicyName_(m['메뉴명'],m['매운맛']),plainName:m['메뉴명'],en:m['영문명'],price:m['판매가(원)']===''?null:Number(m['판매가(원)']),tag:m['배지'],discounted:m['할인제품']==='Y',originalPrice:m['할인제품']==='Y'?Number(m['정상가(원)'])||null:null,spicy:Number(m['매운맛'])||0,listDesc:m['간단설명'],detail:detailFields_(m).detail,origin:detailFields_(m).origin,allergens:detailFields_(m).allergens,imageUrl:asset_(m['이미지URL'],m['이미지파일명']),caption:m['이미지하단문구'],active:String(m['판매여부']).toUpperCase()==='Y',order:Number(m['노출순서'])||9999,options:ids_(m['옵션그룹ID']).flatMap(id=>groups.filter(g=>g['옵션그룹ID']===id&&g['사용여부']!=='N').map(g=>({id,name:g['그룹명'],min:Number(g['최소선택'])||0,max:Number(g['최대선택'])||0,allowDuplicate:g['중복선택허용']==='Y',items:items.filter(o=>o['옵션그룹ID']===id&&o['사용여부']!=='N').sort((a,b)=>Number(a['노출순서'])-Number(b['노출순서'])).map(o=>({id:o['옵션ID'],name:spicyName_(o['옵션명'],o['매운맛']),plainName:o['옵션명'],extra:Number(o['추가금액(원)'])||0,spicy:Number(o['매운맛'])||0,imageUrl:asset_(o['이미지URL'],o['이미지파일명'])}))})))})).sort((a,b)=>a.order-b.order)}}
 function doGet(e){if(e?.parameter?.page==='preorder-switch')return preorderSwitchPage_(e.parameter);if(e?.parameter?.page==='checkout')return checkoutPage_(e.parameter.channel);if(e?.parameter?.page==='admin')return HtmlService.createHtmlOutputFromFile('Admin').setTitle('라그릴리아 관리자').addMetaTag('viewport','width=device-width,initial-scale=1');const cb=String(e?.parameter?.callback||'');if(cb&&cb!=='lagMenuCallback')throw Error('잘못된 callback');const payload=publicCatalog_();const json=JSON.stringify(payload).replace(/</g,'\\u003c').replace(/\u2028/g,'\\u2028').replace(/\u2029/g,'\\u2029');return ContentService.createTextOutput(cb?cb+'('+json+');':json).setMimeType(cb?ContentService.MimeType.JAVASCRIPT:ContentService.MimeType.JSON)}
-function signin(pin){const lock=LockService.getUserLock();if(!lock.tryLock(5000))throw Error('로그인 처리 중입니다. 잠시 후 다시 시도하세요.');try{const c=CacheService.getScriptCache(),key='signin-attempts',n=Number(c.get(key)||0);if(n>=10)throw Error('로그인 시도 제한. 5분 후 다시 시도하세요');const correct=PropertiesService.getScriptProperties().getProperty('ADMIN_PIN');if(!correct)throw Error('관리자 비밀번호를 서버 속성에 설정하세요');if(String(pin)!==correct){c.put(key,String(n+1),300);throw Error('관리자 인증 실패')}c.remove(key);const token=Utilities.getUuid()+Utilities.getUuid();const props=PropertiesService.getScriptProperties();const now=Date.now();const sessions=props.getProperties();for(const key of Object.keys(sessions)){if(key.startsWith('admin-session:')&&Number(sessions[key])<=now)props.deleteProperty(key)}props.setProperty('admin-session:'+token,String(now+ADMIN_SESSION_MS));return token}finally{lock.releaseLock()}}
+function signinCore_(pin){const lock=LockService.getUserLock();if(!lock.tryLock(5000))throw Error('로그인 처리 중입니다. 잠시 후 다시 시도하세요.');try{const c=CacheService.getScriptCache(),key='signin-attempts',n=Number(c.get(key)||0);if(n>=10)throw Error('로그인 시도 제한. 5분 후 다시 시도하세요');const correct=PropertiesService.getScriptProperties().getProperty('ADMIN_PIN');if(!correct)throw Error('관리자 비밀번호를 서버 속성에 설정하세요');if(String(pin)!==correct){c.put(key,String(n+1),300);throw Error('관리자 인증 실패')}c.remove(key);const token=Utilities.getUuid()+Utilities.getUuid();const props=PropertiesService.getScriptProperties();const now=Date.now();const sessions=props.getProperties();for(const key of Object.keys(sessions)){if(key.startsWith('admin-session:')&&Number(sessions[key])<=now)props.deleteProperty(key)}props.setProperty('admin-session:'+token,String(now+ADMIN_SESSION_MS));return token}finally{lock.releaseLock()}}
 const ADMIN_SESSION_MS = 16 * 60 * 60 * 1000;
 function requireAuth_(token){
  if(typeof token!=='string'||!(/^[a-f0-9-]{72}$/i.test(token)))throw Error('인증이 만료됐습니다. 다시 로그인하세요');
@@ -31,7 +31,7 @@ function signout(token){
  CacheService.getScriptCache().remove('auth:'+token);
  return true;
 }
-function loadAdmin(token){requireAuth_(token);const lock=writeLock_();try{const db=readDb_();return {menus:db.menus.filter(m=>!menuDeleted_(m)),deletedMenus:db.menus.filter(menuDeleted_),groups:db.groups,items:db.items,categories:categorySettings_(),wineCategories:wineCategories_(),revision:db.revision}}finally{lock.releaseLock()}}
+function loadAdminCore_(token){requireAuth_(token);const lock=writeLock_();try{const db=readDb_();return {menus:db.menus.filter(m=>!menuDeleted_(m)),deletedMenus:db.menus.filter(menuDeleted_),groups:db.groups,items:db.items,categories:categorySettings_(),wineCategories:wineCategories_(),revision:db.revision}}finally{lock.releaseLock()}}
 function text_(v,max){const s=String(v??'');if(s.length>(max||5000))throw Error('입력 길이 초과');return s}
 function number_(v,label,max){if(v===''||v===null||v===undefined||!Number.isSafeInteger(Number(v))||Number(v)<0||Number(v)>(max||10000000))throw Error(label+' 입력 오류');return Number(v)}
 function url_(v){v=text_(v,2000);if(v&&!/^https:\/\/(?:drive\.google\.com|lh3\.googleusercontent\.com|newleave8\.github\.io)\//.test(v))throw Error('허용되지 않은 사진 주소');return v}
@@ -261,3 +261,15 @@ function saveMenuOrder(token,input) {
   throw error;
  }finally{lock.releaseLock()}
 }
+
+/** Admin diagnostics: no PIN, session token, customer data or raw error in logs. */
+const ADMIN_BUILD='ADMIN-20261203-R1';
+function adminHealth(){return {ok:true,build:ADMIN_BUILD,serverTime:Date.now()}}
+function adminTrace_(operation,requestId,work){
+ const started=Date.now(),trace=typeof requestId==='string'&&/^[a-z0-9-]{1,48}$/.test(requestId)?requestId:'legacy';
+ let ok=false;
+ try{const result=work();ok=true;return result}
+ finally{console.log(JSON.stringify({event:'admin-rpc',operation,trace,ok,elapsedMs:Date.now()-started,build:ADMIN_BUILD}))}
+}
+function signin(pin,requestId){return adminTrace_('signin',requestId,()=>signinCore_(pin))}
+function loadAdmin(token,requestId){return adminTrace_('loadAdmin',requestId,()=>loadAdminCore_(token))}
