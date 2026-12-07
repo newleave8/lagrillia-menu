@@ -36,12 +36,52 @@ function hqFilter_(input){
  if(!['reservation','submitted'].includes(basis))throw Error('조회 기준을 확인해 주세요.');
  return {from,to,store,state,basis,page:Math.max(1,Math.floor(Number(f.page)||1))};
 }
+function preNormalizeOrderCell_(header,value,display,zone){
+  const time=header==='메뉴제공시간', date=header==='예약일자', stamp=['접수시간','확인시간','삭제시간'].includes(header);
+  if(value==null||value==='')return '';
+  if(!time&&!date&&!stamp)return value instanceof Date?value.toISOString():value;
+  const pattern=time?'HH:mm':date?'yyyy-MM-dd':'yyyy-MM-dd HH:mm:ss';
+  function clock(s){
+    const m=String(s||'').trim().match(/^(?:(오전|오후|AM|PM)\s*)?(\d{1,2}):([0-5]\d)(?::[0-5]\d(?:\.\d+)?)?(?:\s*(오전|오후|AM|PM))?$/i);
+    if(!m)return null;
+    let h=Number(m[2]);const mer=(m[1]||m[4]||'').toUpperCase();
+    if(mer){if(h<1||h>12)return null;h=h%12+(['오후','PM'].includes(mer)?12:0);}
+    if(h>23)return null;
+    return String(h).padStart(2,'0')+':'+m[3];
+  }
+  if(typeof value==='number'&&Number.isFinite(value)){
+    if(value<0||value>2958465)return String(value);
+    const d=new Date(Date.UTC(1899,11,30)+Math.round(value*86400000));
+    const iso=d.toISOString();
+    return time?iso.slice(11,16):date?iso.slice(0,10):iso.slice(0,19).replace('T',' ');
+  }
+  if(time&&!(value instanceof Date)){
+    const t=clock(value);if(t!==null)return t;
+  }
+  if(value instanceof Date||(/^\d{4}-\d{2}-\d{2}T.*(?:Z|[+-]\d{2}:\d{2})$/i.test(String(value)))){
+    const d=value instanceof Date?value:new Date(value);
+    if(isNaN(d.getTime()))return String(value);
+    if(time){
+      const shown=clock(display);if(shown!==null)return shown;
+      // Sheets time-only cells use the 1899-12-30 epoch. Seoul's
+      // historical offset was +08:27:52, not the modern +09:00.
+      if(zone==='Asia/Seoul'&&d.getUTCFullYear()===1899&&d.getUTCMonth()===11&&d.getUTCDate()>=29){
+        return new Date(d.getTime()+30472000).toISOString().slice(11,16);
+      }
+    }
+    return Utilities.formatDate(d,date||time?zone:'Asia/Seoul',pattern);
+  }
+  const s=String(value).trim();
+  if(date&&/^\d{4}-\d{2}-\d{2}(?:[ T]\d{2}:\d{2}(?::\d{2})?)?$/.test(s))return s.slice(0,10);
+  if(stamp&&/^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(?::\d{2})?$/.test(s))return s.replace('T',' ')+(s.length===16?':00':'');
+  return s;
+}
 function hqRows_(book,name){
- const response=Sheets.Spreadsheets.Values.get(book,"'"+name+"'",{valueRenderOption:'UNFORMATTED_VALUE',dateTimeRenderOption:'FORMATTED_STRING'});
+ const response=Sheets.Spreadsheets.Values.get(book,"'"+name+"'",{valueRenderOption:'UNFORMATTED_VALUE',dateTimeRenderOption:name==='선주문_접수'?'SERIAL_NUMBER':'FORMATTED_STRING'});
  const values=response.values||[],headers=values[0]||[];
  const required=name==='선주문_접수'?['접수ID','점포ID','주문번호','예약일자','예상총액','상태']:name==='메뉴_DB'?['메뉴ID','메뉴명','카테고리']:['접수ID','메뉴명','수량','금액'];
  if(required.some(k=>!headers.includes(k)))throw Error('주문 시트 형식이 다릅니다.');
- return values.slice(1).filter(r=>r.some(v=>v!=='')).map(r=>Object.fromEntries(headers.map((h,i)=>[h,r[i] instanceof Date?Utilities.formatDate(r[i],'Asia/Seoul',h==='메뉴제공시간'?'HH:mm':'yyyy-MM-dd HH:mm:ss'):r[i]])));
+ return values.slice(1).filter(r=>r.some(v=>v!=='')).map(r=>Object.fromEntries(headers.map((h,i)=>[h,name==='선주문_접수'?preNormalizeOrderCell_(h,r[i],null,'Asia/Seoul'):r[i] instanceof Date?Utilities.formatDate(r[i],'Asia/Seoul',h==='메뉴제공시간'?'HH:mm':'yyyy-MM-dd HH:mm:ss'):r[i]])));
 }
 function hqOrder_(r,s){
  const raw=r['예상총액'],amount=Number(raw),amountValid=raw!==''&&raw!=null&&Number.isSafeInteger(amount)&&amount>=0;
