@@ -7,7 +7,7 @@ const context={console,Date,Map,Set,Error,JSON,Number,String,Math,Object,Array,R
  PropertiesService:{getScriptProperties:()=>({getProperty:k=>props.get(k)||null,setProperty:(k,v)=>props.set(k,v),deleteProperty:k=>props.delete(k),getProperties:()=>Object.fromEntries(props)})},
  CacheService:{getScriptCache:()=>({get:k=>cache.get(k)||null,put:(k,v)=>cache.set(k,v),remove:k=>cache.delete(k)})},
  LockService:{getScriptLock:()=>({tryLock:()=>true,releaseLock(){}})},
- Sheets:{Spreadsheets:{Values:{get:(id,range,options)=>{state.reads++;assert.equal(options.valueRenderOption,'UNFORMATTED_VALUE');assert.equal(options.dateTimeRenderOption,'FORMATTED_STRING');if(!books.has(id))throw Error('source unavailable');return {values:books.get(id).getSheetByName(range.slice(1,-1)).getDataRange().getValues()};}}}}
+ Sheets:{Spreadsheets:{Values:{get:(id,range,options)=>{state.reads++;assert.equal(options.valueRenderOption,'UNFORMATTED_VALUE');assert.equal(options.dateTimeRenderOption,range==="'선주문_접수'"?'SERIAL_NUMBER':'FORMATTED_STRING');if(!books.has(id))throw Error('source unavailable');return {values:books.get(id).getSheetByName(range.slice(1,-1)).getDataRange().getValues()};}}}}
 };vm.createContext(context);vm.runInContext(code,context);const stores=vm.runInContext('HQ_STORES',context);
 const orderHeaders=['접수ID','점포ID','주문번호','예약일자','예상총액','상태','접수시간','메뉴제공시간','고객명','연락처뒤4자리','고객요청사항'];
 const lineHeaders=['접수ID','메뉴ID','메뉴명','수량','金額','순번','옵션JSON'].map(x=>x==='金額'?'금액':x);

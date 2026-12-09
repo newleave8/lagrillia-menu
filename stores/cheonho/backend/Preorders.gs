@@ -3,7 +3,54 @@ const PRE_STORE={id:'cheonho',name:'라그릴리아 천호점'};
 const PRE_SHEETS={orders:'선주문_접수',lines:'선주문_상세'};
 function checkoutPage_(channel){if(!/^[a-f0-9]{32}$/.test(String(channel||'')))throw Error('전송 화면을 장바구니에서 다시 열어주세요');const t=HtmlService.createTemplateFromFile('Checkout');t.channel=channel;return t.evaluate().setTitle('라그릴리아 천호점 선주문').addMetaTag('viewport','width=device-width,initial-scale=1').setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL)}
 function preTime_(){return Utilities.formatDate(new Date(),'Asia/Seoul','yyyy-MM-dd HH:mm:ss')}
-function preTable_(name){const sh=sheet_(name),values=sh.getDataRange().getValues();return {sh,values,records:rowsToRecords_(values)}}
+function preNormalizeOrderCell_(header,value,display,zone){
+  const time=header==='메뉴제공시간', date=header==='예약일자', stamp=['접수시간','확인시간','삭제시간'].includes(header);
+  if(value==null||value==='')return '';
+  if(!time&&!date&&!stamp)return value instanceof Date?value.toISOString():value;
+  const pattern=time?'HH:mm':date?'yyyy-MM-dd':'yyyy-MM-dd HH:mm:ss';
+  function clock(s){
+    const m=String(s||'').trim().match(/^(?:(오전|오후|AM|PM)\s*)?(\d{1,2}):([0-5]\d)(?::[0-5]\d(?:\.\d+)?)?(?:\s*(오전|오후|AM|PM))?$/i);
+    if(!m)return null;
+    let h=Number(m[2]);const mer=(m[1]||m[4]||'').toUpperCase();
+    if(mer){if(h<1||h>12)return null;h=h%12+(['오후','PM'].includes(mer)?12:0);}
+    if(h>23)return null;
+    return String(h).padStart(2,'0')+':'+m[3];
+  }
+  if(typeof value==='number'&&Number.isFinite(value)){
+    if(value<0||value>2958465)return String(value);
+    const d=new Date(Date.UTC(1899,11,30)+Math.round(value*86400000));
+    const iso=d.toISOString();
+    return time?iso.slice(11,16):date?iso.slice(0,10):iso.slice(0,19).replace('T',' ');
+  }
+  if(time&&!(value instanceof Date)){
+    const t=clock(value);if(t!==null)return t;
+  }
+  if(value instanceof Date||(/^\d{4}-\d{2}-\d{2}T.*(?:Z|[+-]\d{2}:\d{2})$/i.test(String(value)))){
+    const d=value instanceof Date?value:new Date(value);
+    if(isNaN(d.getTime()))return String(value);
+    if(time){
+      const shown=clock(display);if(shown!==null)return shown;
+      // Sheets time-only cells use the 1899-12-30 epoch. Seoul's
+      // historical offset was +08:27:52, not the modern +09:00.
+      if(zone==='Asia/Seoul'&&d.getUTCFullYear()===1899&&d.getUTCMonth()===11&&d.getUTCDate()>=29){
+        return new Date(d.getTime()+30472000).toISOString().slice(11,16);
+      }
+    }
+    return Utilities.formatDate(d,date||time?zone:'Asia/Seoul',pattern);
+  }
+  const s=String(value).trim();
+  if(date&&/^\d{4}-\d{2}-\d{2}(?:[ T]\d{2}:\d{2}(?::\d{2})?)?$/.test(s))return s.slice(0,10);
+  if(stamp&&/^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(?::\d{2})?$/.test(s))return s.replace('T',' ')+(s.length===16?':00':'');
+  return s;
+}
+function preTable_(name){
+  const sh=sheet_(name),range=sh.getDataRange(),values=range.getValues();
+  if(name!==PRE_SHEETS.orders||!values.length)return {sh,values,records:rowsToRecords_(values)};
+  const headers=values[0],timeIndex=headers.indexOf('메뉴제공시간'),hasDateTime=timeIndex>=0&&values.slice(1).some(row=>row[timeIndex] instanceof Date);
+  const displays=hasDateTime?range.getDisplayValues():null,zone=sh.getParent().getSpreadsheetTimeZone();
+  const records=values.slice(1).map((row,i)=>({row,display:displays&&displays[i+1]})).filter(x=>x.row.some(v=>v!=='')).map(x=>Object.fromEntries(headers.map((h,j)=>[h,preNormalizeOrderCell_(h,x.row[j],x.display&&x.display[j],zone)])));
+  return {sh,values,records};
+}
 function preDate_(value){const s=String(value||'');if(!/^\d{4}-\d{2}-\d{2}$/.test(s)||isNaN(Date.parse(s))||new Date(s+'T00:00:00Z').toISOString().slice(0,10)!==s)throw Error('예약일자를 확인하세요');return s}
 function preServeTime_(value){const s=String(value||'');if(!/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(s))throw Error('메뉴 제공 시간을 선택하세요');return s}
 function preOrderTableForWrite_(){let t=preTable_(PRE_SHEETS.orders);if(!t.values[0].includes('메뉴제공시간')){t.sh.getRange(1,t.values[0].length+1,t.sh.getMaxRows(),1).setNumberFormat('@');t.sh.getRange(1,t.values[0].length+1).setValue('메뉴제공시간');t=preTable_(PRE_SHEETS.orders)}return t}
